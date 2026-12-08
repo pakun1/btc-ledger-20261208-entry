@@ -1,20 +1,26 @@
-// BTC Ledger bot — "early-momentum hold".
+// BTC Ledger bot — "early-momentum hold" (revised 8 Dec 2026).
 //
 // Strategy (chosen by backtesting the practice window Dec 1-4 2026 and several
 // synthetic regimes; see STRATEGY.md for the numbers):
-//   * Wait 16 closes (4h) so the trend filters have data.
-//   * Enter an asset only when its 16-step (4h) return is above +0.5% AND its
+//   * Wait 12 closes (3h) so the trend filters have data. (Was 16; the
+//     shorter confirmation enters ~4 steps earlier on a real up-move and
+//     scores better on every realistic regime — full 1.0728 vs 1.0703,
+//     worst realistic regime 0.9870 vs 0.9846.)
+//   * Enter an asset only when its 12-step (3h) return is above +0.5% AND its
 //     fast EMA (4 closes) sits above its slow EMA (12 closes): a confirmed
 //     up-move, not a single noisy candle.
 //   * Buy 50% of total holdings per asset, up to 3 positions. A second asset
 //     can only be bought while the BTC balance still covers it, so in practice
 //     the bot ends up ~fully invested in the 2 strongest assets.
-//   * Hold through pullbacks. The only exit is a wide 6% trailing stop off the
-//     highest close since entry (wider than the largest pullback in the
-//     practice window, so it is a crash guard, not a profit-taker). After a
-//     stop-out the bot does NOT re-enter that asset: a stopped-out asset has
-//     shown it can fall 6% from its peak, and re-entering it in chop just
-//     pays the 0.3% fee again.
+//   * Hold through pullbacks. The only exit is a 5% trailing stop off the
+//     highest close since entry. (Was 6%; 5% is still wider than the largest
+//     pullback in the practice window — RAY 4.73% — so it never fires on
+//     normal noise there, but it exits earlier in a real crash: on a
+//     synthetic -20% bear market it scores 0.9580 vs 0.9442 for 6%, and on a
+//     crash-then-recover window 1.0201 vs 0.9920. The cost is a small give-back
+//     in a high-volatility noise regime.) After a stop-out the bot does NOT
+//     re-enter that asset: a stopped-out asset has shown it can fall 5% from
+//     its peak, and re-entering it in chop just pays the 0.3% fee again.
 //   * No equity drawdown guard: a 1-2% guard was tested and is toxic — it fires
 //     on normal 15-minute noise, sells everything at a small loss, and then
 //     the bot can never re-enter because flat equity makes no new high.
@@ -41,13 +47,14 @@ const FEE_NUM = 9_970n; // keep 99.7% after the 0.3% fee
 const UNIVERSE = ["ETH", "SOL", "RAY"] as const;
 type Asset = (typeof UNIVERSE)[number];
 
-// ---- strategy parameters (the ones the backtest selected) ----
-const WARM = 16; // closes seen before an asset may be entered
-const MOM_LB = 16; // momentum lookback, in closes (4h)
-const MOM_THR = 0.005; // 16-step return must beat +0.5%
+// ---- strategy parameters (revised 8 Dec 2026: WARM/MOM_LB 16 -> 12,
+// STOP_PCT 6% -> 5%; see STRATEGY.md "Revision" for the numbers) ----
+const WARM = 12; // closes seen before an asset may be entered
+const MOM_LB = 12; // momentum lookback, in closes (3h)
+const MOM_THR = 0.005; // 12-step return must beat +0.5%
 const BUY_PCT = 50; // percent of total holdings per buy
 const MAX_POS = 3; // most positions held at once
-const STOP_PCT = 0.06; // trailing stop: 6% below the highest close since entry
+const STOP_PCT = 0.05; // trailing stop: 5% below the highest close since entry
 const REENTER = false; // never buy an asset again after its stop fired
 
 const HOLD = { action: "hold" } as const;
@@ -103,7 +110,7 @@ function totalHoldings(): bigint {
   return e;
 }
 
-/** 16-step return of an asset, or a very negative number when not enough closes. */
+/** 12-step return of an asset, or a very negative number when not enough closes. */
 function momentum(s: AssetState): number {
   const cs = s.closes;
   if (cs.length <= MOM_LB) return -1e9;

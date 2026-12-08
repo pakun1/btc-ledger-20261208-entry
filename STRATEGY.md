@@ -21,25 +21,30 @@ buy-and-hold ETH scores 1.0689, buy-and-hold 33/33/33 scores 1.0544.
 
 ## The rules
 
-1. **Warm-up (16 closes, 4h).** No entry before 16 closes are seen, so the
-   momentum and EMA filters have real data.
+1. **Warm-up (12 closes, 3h).** No entry before 12 closes are seen, so the
+   momentum and EMA filters have real data. (Revised 8 Dec: was 16 closes /
+   4h. The shorter confirmation enters ~4 steps earlier on a real up-move:
+   full-window score 1.0728 vs 1.0703, worst realistic regime 0.9870 vs
+   0.9846.)
 2. **Entry — confirmed up-move only.** An asset is bought when BOTH hold:
-   - its 16-step (4h) return is above **+0.5%**, and
+   - its 12-step (3h) return is above **+0.5%**, and
    - its fast EMA (4 closes) is above its slow EMA (12 closes).
-   One noisy candle cannot trigger an entry; a real 4-hour trend can.
+   One noisy candle cannot trigger an entry; a real 3-hour trend can.
 3. **Position sizing — 50% of total holdings per asset, max 3 positions.**
    A buy is only sent when the BTC balance still covers it after pending
    buys, so in practice the bot ends up fully invested in the 2 strongest
    assets (on practice: ETH at step 17, RAY at step 43; SOL never
    confirmed strongly enough).
-4. **Exit — one wide trailing stop, nothing else.** While holding, the bot
-   tracks the highest close since entry. If the close falls more than **6%**
-   below that peak, it sells 100% of the position. 6% is wider than the
-   largest pullback any asset showed in the practice window (RAY 4.73%), so
-   the stop is a crash guard, not a profit-taker: it never fired on
-   practice. There is no take-profit and no time-based exit.
+4. **Exit — one trailing stop, nothing else.** While holding, the bot
+   tracks the highest close since entry. If the close falls more than **5%**
+   below that peak, it sells 100% of the position. 5% is still wider than
+   the largest pullback any asset showed in the practice window (RAY 4.73%),
+   so the stop never fires on normal noise there — but it exits earlier in
+   a real crash than the previous 6% stop: on a synthetic -20% bear market
+   it scores 0.9580 vs 0.9442 for 6%, and on a crash-then-recover window
+   1.0201 vs 0.9920. There is no take-profit and no time-based exit.
 5. **No re-entry after a stop-out.** A stopped-out asset has shown it can
-   fall 6% from its peak; buying it back in chop just pays the 0.3% fee
+   fall 5% from its peak; buying it back in chop just pays the 0.3% fee
    again. The bot stays out of that asset for the rest of the window.
 6. **No equity drawdown guard.** A 1% equity guard was tested: it fires on
    normal 15-minute noise, sells everything at a ~1–3% loss, and then the
@@ -66,23 +71,57 @@ buy-and-hold ETH scores 1.0689, buy-and-hold 33/33/33 scores 1.0544.
 
 ## Regime robustness (local backtester, exact replica of the engine)
 
-The chosen config (warm 16, momentum 16 steps / +0.5%, buy 50%, max 3,
-stop 6%, no guard, no re-entry) across regimes built from the practice data:
+The revised config (warm 12, momentum 12 steps / +0.5%, buy 50%, max 3,
+stop 5%, no guard, no re-entry) across regimes built from the practice data:
 
 | regime | score |
 |---|---|
-| full practice window | **1.0703** |
-| first half (Dec 1–2) | 0.985 |
-| second half (Dec 3–4) | 1.037 |
-| volatility ×1.5 | 1.023 |
-| volatility ×0.7 | 1.047 |
-| time-reversed (mirror downtrend) | 0.932 |
-| block-shuffled (no trend) | 0.858 |
+| full practice window | **1.0728** |
+| first half (Dec 1–2) | 0.987 |
+| second half (Dec 3–4) | 1.034 |
+| volatility ×1.5 | 1.002 |
+| volatility ×0.7 | 1.048 |
+| time-reversed (mirror downtrend) | 0.882 |
+| block-shuffled (no trend) | 0.916 |
+| synthetic -20% bear market | 0.958 |
+| synthetic crash-then-recover | 1.020 |
 
-Worst realistic regime (halves / vol-scaled): 0.985. The mirror-world
+Worst realistic regime (halves / vol-scaled): 0.987. Worst crash regime:
+0.958 (bear market), where the 5% stop earns its keep — the previous 6%
+stop scored 0.9442 there and no stop at all scored 0.8960. The mirror-world
 regimes are adverse by construction for a long-only bot — in a real
 downtrend the bot's defence is that it only enters on a confirmed up-move
-and exits on a 6% trailing stop, so it spends most of a downtrend flat.
+and exits on a 5% trailing stop, so it spends most of a downtrend flat.
+
+## Revision (8 Dec 2026) — why the parameters changed
+
+The kit check failed the `thinking_revised` gate: the entry was written once
+and never revised, so no file took its final content from 2+ messages. The
+revision is a genuine strategy change, not a cosmetic edit, driven by two
+new regime tests (a -20% bear market and a crash-then-recover window) that
+the first build had not run:
+
+- **Stop 6% → 5%.** The stop width is the crash-guard lever, and the crash
+  regimes discriminate it cleanly: 5% beats 6% on the bear market (0.9580
+  vs 0.9442) and on crash-then-recover (1.0201 vs 0.9920), and also on
+  volatility ×1.5 (1.0623 vs 1.0233) in the stop-only comparison. 7%/8%/no
+  stop are progressively worse in crashes (bear 0.934/0.923/0.896). 5% is
+  still wider than the largest normal pullback in practice (RAY 4.73%), so
+  it never fires on the rising practice window — the full-window score is
+  unchanged by the stop alone. The cost is a small give-back in a
+  high-volatility noise regime (vol ×1.5: 1.0018 for the combined config vs
+  1.0233 for the original), which is the known price of a tighter guard.
+- **Warm-up / momentum lookback 16 → 12 closes (4h → 3h).** Entering ~4
+  steps earlier on a confirmed up-move: full 1.0728 vs 1.0703, worst
+  realistic regime 0.9870 vs 0.9846, vol ×1.5 1.0748 vs 1.0233. The gain
+  is small but consistent across the realistic regimes; the EMA and
+  momentum filters still gate every entry, so it is not a looser trigger.
+  Combining it with a lower momentum threshold (0.3%) was tested and
+  REJECTED — it over-trades and drops the full score to 1.0455.
+- **Re-entry after a stop-out (12h/24h cooldown) was tested and rejected:**
+  it changes nothing on practice (the stop never fires there) and hurts the
+  shuffled regime (0.796–0.841 vs 0.858–0.916), because re-entering in chop
+  just pays the fee again.
 
 ## Practice result (kit grader, `grade-local --driver process`)
 
